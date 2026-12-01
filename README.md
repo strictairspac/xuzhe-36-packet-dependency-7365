@@ -10,10 +10,13 @@
 2. 逻辑时钟与账目依赖
 3. 并行工位提交回放
 4. 签班补录窗口核定
+5. 副本回报签班核验
 
 ## 核心机制
 
 取 last_committed 前缀和每个窑号最近一次写入作为依赖，按事务顺序分派到有限工位，用最小堆推进应用完成时间。保序模式下已应用事务直到连续提交才释放工位。比较单工位、配置工位以及取消工位和分派顺序限制后的依赖临界路径；用 MySQL JSON_TABLE 独立读回日志计数和耗时。
+
+签班核验按补录单对账副本回报的开工与提交时刻：漏报或串单（重复、超出原排程）即拒签。每个工位的报时相对回放起点共用一个声明区间内的时钟偏差，提交依赖、工位占用（开工占到提交）与交班时限须在所有可能偏差下成立，按最不利偏差角点判定。同一补录单的两份回报可并发核验，回执表主键保证只签一份；以 `order_no + report_no` 幂等，中断重试回读原结果，不新增回执。
 
 固定一份 binlog 连续区间，从已应用水位开始，耗时由导入清单提供。模型以提交事件释放依赖，覆盖巡检账户写冲突和保序等待；不连接实际副本或更改复制配置。
 
@@ -56,6 +59,31 @@ API 网关 `http://127.0.0.1:18275`。直接后端端口为 `19275`，数据库�
 5. POST `/api/runs` 携带 `{"input_id":"<新批次 ID>"}` 创建后台执行。
 6. GET `/api/runs/{id}` 直到状态为 `succeeded`。用 KILN-SHIFT-1129 复演窑温账本，比较串行 165 ms 和三 worker 的 100 ms 并交接阻塞依赖。
 7. GET `/api/runs/{id}/export` 下载 JSON。管理员可以从 `/api/audit` 查到创建、排队和完成记录。
+8. POST `/api/signoffs` 提交某补录单下一份副本回报并立即核验，请求示例如下。`signed` 为真时返回 `receipt_no` 回执；否则 `reasons` 给出未签原因（漏报 `missing_report`、串单 `crossed_order`、提交依赖 `dependency`、工位占用 `occupancy`、交班时限 `deadline`、并发已签 `already_signed`）。相同 `order_no + report_no` 重试返回原结果（HTTP 200），内容不同的同键提交返回 409。
+9. GET `/api/signoffs/{order_no}` 按补录单回读签成的回报（含回执与回报原文）和其余各份的未签原因。
+
+```json
+{
+  "order_no": "SHIFT-1129-A",
+  "report_no": "REPLICA-1",
+  "input_id": "<批次 ID>",
+  "report": {
+    "clock_skew_ms": {
+      "W1": {"min_ms": -3, "max_ms": 3},
+      "W2": {"min_ms": -2, "max_ms": 4},
+      "W3": {"min_ms": 0, "max_ms": 5}
+    },
+    "entries": [
+      {"sequence_number": 101, "workstation": "W1", "start_ms": 0, "submit_ms": 55},
+      {"sequence_number": 102, "workstation": "W2", "start_ms": 0, "submit_ms": 10},
+      {"sequence_number": 103, "workstation": "W3", "start_ms": 0, "submit_ms": 30},
+      {"sequence_number": 104, "workstation": "W1", "start_ms": 55, "submit_ms": 95},
+      {"sequence_number": 105, "workstation": "W2", "start_ms": 62, "submit_ms": 87},
+      {"sequence_number": 106, "workstation": "W1", "start_ms": 101, "submit_ms": 106}
+    ]
+  }
+}
+```
 
 ```json
 {

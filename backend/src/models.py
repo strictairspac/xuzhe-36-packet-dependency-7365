@@ -1,5 +1,6 @@
 from sqlalchemy import (
     JSON, BigInteger, Boolean, Column, ForeignKey, Index, Integer, MetaData, String, Table, Text,
+    UniqueConstraint,
 )
 
 
@@ -48,4 +49,28 @@ audits = Table(
     Column("subject", String(36), nullable=False),
     Column("created_at_ms", BigInteger, nullable=False),
     Index("audit_created", "created_at_ms"),
+)
+signoff_reports = Table(
+    "signoff_reports", metadata,
+    Column("id", String(36), primary_key=True),
+    Column("order_no", String(40), nullable=False),
+    Column("report_no", String(40), nullable=False),
+    Column("input_id", String(36), ForeignKey("input_batches.id"), nullable=False),
+    Column("actor", String(160), ForeignKey("users.email"), nullable=False),
+    Column("checksum", String(64), nullable=False),
+    Column("report", JSON, nullable=False),
+    Column("signed", Boolean, nullable=False),
+    Column("receipt_no", String(64)),
+    Column("reasons", JSON, nullable=False),
+    Column("created_at_ms", BigInteger, nullable=False),
+    UniqueConstraint("order_no", "report_no", name="signoff_report_key"),
+    Index("signoff_order_read", "order_no", "signed"),
+)
+signoff_receipts = Table(
+    "signoff_receipts", metadata,
+    Column("order_no", String(40), primary_key=True),
+    Column("report_id", String(36), ForeignKey("signoff_reports.id"), nullable=False),
+    Column("receipt_no", String(64), nullable=False),
+    Column("actor", String(160), ForeignKey("users.email"), nullable=False),
+    Column("created_at_ms", BigInteger, nullable=False),
 )

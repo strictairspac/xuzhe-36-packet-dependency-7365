@@ -18,6 +18,7 @@ class Action(StrEnum):
     NEW_INPUT = "input.created"
     QUEUE = "run.queued"
     COMPLETE = "run.finished"
+    SIGNOFF = "signoff.reviewed"
 
 
 WRITERS = frozenset({Role.ADMIN, Role.OPERATOR})
